@@ -1,0 +1,6 @@
+{
+  "name": "بدّلها",
+  "description": "بدّل · اشتري · اتبرّع — Egyptian native Android barter, buyer-offer, and free donation marketplace powered by Firebase and Gemini AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-8545a3a3-499a-4d2c-909f-3147d0559359</string>
+    <string name="recaptcha_site_key" translatable="false">6LcbTzQuAAAAAK13luy96t5Ar9smzYYoX3bXy5UC</string>
+    <!-- Fill explicitly with three distinct IDs after verifying ownership. Empty values block startup. -->
+    <string name="firebase_development_project_id" translatable="false"></string>
+    <string name="firebase_staging_project_id" translatable="false"></string>
+    <string name="firebase_production_project_id" translatable="false"></string>
+</resources>

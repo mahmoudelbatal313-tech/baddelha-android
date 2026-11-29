@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "377378677517",
+    "project_id": "baddelha-2ca89",
+    "storage_bucket": "baddelha-2ca89.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:377378677517:android:066aaa630613731e450644",
+        "android_client_info": {
+          "package_name": "com.aistudio.baddelha.egxmkp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDK1z4W8T8CKEQiHayJtYIApnBzMAPl0fo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

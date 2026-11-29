@@ -1,0 +1,58 @@
+TAP version 13
+# Subtest: no Firebase phone SMS sender in main source
+ok 1 - no Firebase phone SMS sender in main source
+  ---
+  duration_ms: 15.662895
+  type: 'test'
+  ...
+# Subtest: OTP code is random, HMAC and transaction guarded
+ok 2 - OTP code is random, HMAC and transaction guarded
+  ---
+  duration_ms: 0.330356
+  type: 'test'
+  ...
+# Subtest: email-only flow before main shell
+ok 3 - email-only flow before main shell
+  ---
+  duration_ms: 0.370375
+  type: 'test'
+  ...
+# Subtest: listing rule requires stored contact but no phone verification
+ok 4 - listing rule requires stored contact but no phone verification
+  ---
+  duration_ms: 0.253613
+  type: 'test'
+  ...
+# Subtest: super admin mandatory claim UID and TOTP
+ok 5 - super admin mandatory claim UID and TOTP
+  ---
+  duration_ms: 0.312981
+  type: 'test'
+  ...
+# Subtest: private chat storage is closed and new images use server calls
+ok 6 - private chat storage is closed and new images use server calls
+  ---
+  duration_ms: 0.880045
+  type: 'test'
+  ...
+# Subtest: cost controls exist and old phone endpoints fail closed
+ok 7 - cost controls exist and old phone endpoints fail closed
+  ---
+  duration_ms: 0.503411
+  type: 'test'
+  ...
+# Subtest: new project is explicitly configured and compiled JS contains new functions
+ok 8 - new project is explicitly configured and compiled JS contains new functions
+  ---
+  duration_ms: 0.236147
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 110.137492

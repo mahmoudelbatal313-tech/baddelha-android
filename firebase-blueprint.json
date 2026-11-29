@@ -1,0 +1,479 @@
+{
+  "entities": {
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public non-PII marketplace profile for a Baddelha user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "displayName": { "type": "string", "description": "Public display name." },
+        "governorate": { "type": "string", "description": "Egyptian governorate ID or name (no exact street address)." },
+        "district": { "type": "string", "description": "District or neighborhood name." },
+        "avatarUrl": { "type": "string", "description": "Optional profile photo URL." },
+        "bio": { "type": "string", "description": "Optional short bio." },
+        "verified": { "type": "boolean", "description": "Verification badge status (admin managed)." },
+        "ratingAvg": { "type": "number", "description": "Average rating from 0 to 5." },
+        "ratingCount": { "type": "integer", "description": "Total number of received reviews." },
+        "completedTrades": { "type": "integer", "description": "Completed barter/purchase exchanges." },
+        "completedDonations": { "type": "integer", "description": "Completed free donations." },
+        "preferredCategories": { "type": "array", "description": "Up to 12 preferred category IDs for smart matching." },
+        "publicVisible": { "type": "boolean", "description": "Always true for discoverable public profiles." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "governorate", "district", "verified", "ratingAvg", "ratingCount", "completedTrades", "completedDonations", "preferredCategories", "publicVisible", "createdAt", "updatedAt"]
+    },
+    "PrivateUser": {
+      "title": "PrivateUser",
+      "description": "Private user account PII, privacy settings, blocked users, and language preference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "showLocationDistrict": { "type": "boolean" },
+        "allowPurchaseOffers": { "type": "boolean" },
+        "notificationsEnabled": { "type": "boolean" },
+        "blockedUserIds": { "type": "array" },
+        "language": { "type": "string", "enum": ["ar", "en"] },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "SUSPENDED", "DELETION_REQUESTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "showLocationDistrict", "allowPurchaseOffers", "notificationsEnabled", "blockedUserIds", "language", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "Favorite": {
+      "title": "Favorite",
+      "description": "User-saved favorite listing reference.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string" },
+        "listingTitle": { "type": "string" },
+        "listingMode": { "type": "string", "enum": ["BARTER_ONLY", "BARTER_OR_PURCHASE", "PURCHASE_ONLY", "FREE_DONATION"] },
+        "governorate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "listingTitle", "listingMode", "governorate", "createdAt"]
+    },
+    "WishItem": {
+      "title": "WishItem",
+      "description": "User wishlist entry representing an item or donation needed for smart matching.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "governorate": { "type": "string" },
+        "estimatedBudgetEgp": { "type": "number" },
+        "notes": { "type": "string" },
+        "wantsDonation": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "governorate", "wantsDonation", "createdAt", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "In-app real-time notification scoped to a recipient user.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "type": { "type": "string", "enum": ["OFFER_RECEIVED", "OFFER_ACCEPTED", "OFFER_REJECTED", "OFFER_COUNTERED", "DONATION_REQUEST", "HANDOVER_CONFIRMED", "NEW_MESSAGE", "SYSTEM"] },
+        "titleAr": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "bodyAr": { "type": "string" },
+        "bodyEn": { "type": "string" },
+        "refId": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientId", "senderId", "type", "titleAr", "titleEn", "bodyAr", "bodyEn", "refId", "read", "createdAt"]
+    },
+    "Listing": {
+      "title": "Listing",
+      "description": "Marketplace listing supporting barter, buyer purchase offers, or free donation.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string", "enum": ["mobile_phones", "electronics", "computers", "home_appliances", "furniture", "clothes", "books", "collectibles", "sports", "photography", "tools", "services", "cars", "real_estate"] },
+        "condition": { "type": "string", "enum": ["NEW", "LIKE_NEW", "GOOD", "FAIR"] },
+        "mode": { "type": "string", "enum": ["BARTER_ONLY", "BARTER_OR_PURCHASE", "PURCHASE_ONLY", "FREE_DONATION"] },
+        "governorate": { "type": "string" },
+        "district": { "type": "string" },
+        "approximateValueEgp": { "type": "number" },
+        "wantedInExchange": { "type": "string" },
+        "photoUrls": { "type": "array" },
+        "serviceListing": { "type": "boolean" },
+        "realEstateDealType": { "type": "string", "enum": ["SALE", "RENT_MONTHLY", "RENT_YEARLY", "EXCHANGE_ONLY"] },
+        "propertyType": { "type": "string", "enum": ["APARTMENT", "VILLA", "DUPLEX", "STUDIO", "CHALET", "SHOP", "OFFICE", "LAND"] },
+        "areaSqm": { "type": "integer" },
+        "roomsCount": { "type": "integer" },
+        "bathroomsCount": { "type": "integer" },
+        "floorNumber": { "type": "integer" },
+        "finishingType": { "type": "string", "enum": ["SUPER_LUX", "LUX", "SEMI_FINISHED", "CORE_SHELL", "FURNISHED"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "RESERVED", "COMPLETED", "REMOVED"] },
+        "reservedByOfferId": { "type": "string" },
+        "reservedByUserId": { "type": "string" },
+        "moderationStatus": { "type": "string", "enum": ["APPROVED", "FLAGGED", "REMOVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "title", "description", "category", "condition", "mode", "governorate", "district", "approximateValueEgp", "photoUrls", "serviceListing", "status", "reservedByOfferId", "reservedByUserId", "moderationStatus", "createdAt", "updatedAt"]
+    },
+    "Offer": {
+      "title": "Offer",
+      "description": "Barter exchange proposal, buyer purchase price offer in EGP, or free donation request.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string" },
+        "listingTitle": { "type": "string" },
+        "listingOwnerId": { "type": "string" },
+        "listingOwnerName": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "offerType": { "type": "string", "enum": ["BARTER", "PURCHASE", "DONATION_REQUEST"] },
+        "offeredListingIds": { "type": "array" },
+        "offeredItemsSummary": { "type": "string" },
+        "proposedPriceEgp": { "type": "number" },
+        "counterPriceEgp": { "type": "number" },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "COUNTERED", "ACCEPTED", "REJECTED", "CANCELLED", "COMPLETED"] },
+        "participantIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "listingTitle", "listingOwnerId", "listingOwnerName", "senderId", "senderName", "offerType", "offeredListingIds", "offeredItemsSummary", "proposedPriceEgp", "message", "status", "participantIds", "createdAt", "updatedAt"]
+    },
+    "ChatThread": {
+      "title": "ChatThread",
+      "description": "Private participant-only negotiation thread for a listing or offer.",
+      "type": "object",
+      "properties": {
+        "participantIds": { "type": "array" },
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "buyerId": { "type": "string" },
+        "buyerName": { "type": "string" },
+        "listingId": { "type": "string" },
+        "listingTitle": { "type": "string" },
+        "offerId": { "type": "string" },
+        "lastMessage": { "type": "string" },
+        "lastSenderId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["participantIds", "ownerId", "ownerName", "buyerId", "buyerName", "listingId", "listingTitle", "lastMessage", "lastSenderId", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message inside a private chat thread with denormalized participantIds.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "participantIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "text", "participantIds", "createdAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Post-handover rating and review tied to a completed offer.",
+      "type": "object",
+      "properties": {
+        "offerId": { "type": "string" },
+        "listingId": { "type": "string" },
+        "reviewerId": { "type": "string" },
+        "reviewerName": { "type": "string" },
+        "revieweeId": { "type": "string" },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string" },
+        "publicVisible": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["offerId", "listingId", "reviewerId", "reviewerName", "revieweeId", "rating", "comment", "publicVisible", "createdAt"]
+    },
+    "SafetyReport": {
+      "title": "SafetyReport",
+      "description": "Abuse, fraud, or dispute report submitted by a user and reviewed by admins.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string" },
+        "reporterName": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["LISTING", "USER", "OFFER"] },
+        "targetId": { "type": "string" },
+        "reason": { "type": "string", "enum": ["SCAM", "PROHIBITED_ITEM", "HARASSMENT", "FAKE_LISTING", "DISPUTE", "OTHER"] },
+        "details": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "REVIEWED", "RESOLVED", "DISMISSED"] },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "reporterName", "targetType", "targetId", "reason", "details", "status", "createdAt", "updatedAt"]
+    },
+    "FeatureFlags": {
+      "title": "FeatureFlags",
+      "description": "Admin-controlled feature flags for disabled high-risk categories and future modules.",
+      "type": "object",
+      "properties": {
+        "carsEnabled": { "type": "boolean" },
+        "realEstateEnabled": { "type": "boolean" },
+        "multiPartyExchangeEnabled": { "type": "boolean" },
+        "aiAssistantEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["carsEnabled", "realEstateEnabled", "multiPartyExchangeEnabled", "aiAssistantEnabled", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Server-managed admin registry document.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string" }
+      },
+      "required": ["role"]
+    },
+    "DonationNeedRequest": {
+      "title": "DonationNeedRequest",
+      "description": "Community donation need request visible to signed-in Khairak Lighairak donors.",
+      "type": "object",
+      "properties": {
+        "requesterId": { "type": "string" },
+        "requesterName": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "category": { "type": "string" },
+        "governorate": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "FULFILLED", "REMOVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requesterId", "requesterName", "title", "category", "governorate", "status", "createdAt", "updatedAt"]
+    },
+    "UserPrivateSecurity": {
+      "title": "UserPrivateSecurity",
+      "description": "Strictly isolated PII and server-authoritative verification/trust record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "email": { "type": "string" },
+        "phoneE164": { "type": "string" },
+        "emailVerified": { "type": "boolean" },
+        "phoneVerified": { "type": "boolean" },
+        "termsAcceptedAt": { "type": "string", "format": "date-time" },
+        "ageConfirmed18Plus": { "type": "boolean" },
+        "trustLevel": { "type": "string", "enum": ["UNVERIFIED", "PARTIAL", "VERIFIED", "ADMIN"] },
+        "adminMfaRequired": { "type": "boolean" },
+        "isAdmin": { "type": "boolean" },
+        "linkedProviders": { "type": "array" },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "LOCKED", "RECOVERY_PENDING", "DELETED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "email", "phoneE164", "emailVerified", "phoneVerified", "termsAcceptedAt", "ageConfirmed18Plus", "trustLevel", "adminMfaRequired", "isAdmin", "linkedProviders", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "SecuritySettings": {
+      "title": "SecuritySettings",
+      "description": "Per-account security configuration and server-controlled MFA/sessionVersion state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "biometricEnabledOnAnyDevice": { "type": "boolean" },
+        "mfaEnrolled": { "type": "boolean" },
+        "mfaMethods": { "type": "array" },
+        "mfaRequired": { "type": "boolean" },
+        "newDeviceAlerts": { "type": "boolean" },
+        "loginNotifications": { "type": "boolean" },
+        "sessionVersion": { "type": "integer" },
+        "failedLoginAttempts": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "biometricEnabledOnAnyDevice", "mfaEnrolled", "mfaMethods", "mfaRequired", "newDeviceAlerts", "loginNotifications", "sessionVersion", "failedLoginAttempts", "updatedAt"]
+    },
+    "OtpChallenge": {
+      "title": "OtpChallenge",
+      "description": "Server-only single-use HMAC-SHA256 email OTP challenge record (never client accessible).",
+      "type": "object",
+      "properties": {
+        "challengeId": { "type": "string" },
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "purpose": { "type": "string" },
+        "otpHmac": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "CONSUMED", "EXPIRED", "INVALIDATED", "LOCKED"] },
+        "attemptsUsed": { "type": "integer" },
+        "maxAttempts": { "type": "integer" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["challengeId", "uid", "email", "purpose", "otpHmac", "status", "attemptsUsed", "maxAttempts", "expiresAt"]
+    },
+    "TrustedDevice": {
+      "title": "TrustedDevice",
+      "description": "Privacy-preserving device record identified by random UUID installation ID (never IMEI).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "deviceModel": { "type": "string" },
+        "androidVersion": { "type": "string" },
+        "approximateRegion": { "type": "string" },
+        "biometricEnrolled": { "type": "boolean" },
+        "trusted": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["ACTIVE", "REVOKED"] },
+        "firstSeenAt": { "type": "string", "format": "date-time" },
+        "lastActiveAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "deviceId", "deviceName", "deviceModel", "androidVersion", "approximateRegion", "biometricEnrolled", "trusted", "status", "firstSeenAt", "lastActiveAt"]
+    },
+    "SecurityEvent": {
+      "title": "SecurityEvent",
+      "description": "Server-appended security activity timeline event readable only by the account owner and admins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "eventType": { "type": "string" },
+        "titleAr": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "detailsAr": { "type": "string" },
+        "detailsEn": { "type": "string" },
+        "severity": { "type": "string", "enum": ["INFO", "WARNING", "CRITICAL"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "eventType", "titleAr", "titleEn", "detailsAr", "detailsEn", "severity", "createdAt"]
+    },
+    "SessionRecord": {
+      "title": "SessionRecord",
+      "description": "Server-authoritative session state supporting per-device revocation and global logout.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "REVOKED", "EXPIRED"] },
+        "sessionVersion": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "deviceId", "deviceName", "status", "sessionVersion", "createdAt", "expiresAt"]
+    },
+    "AccountRecoveryRequest": {
+      "title": "AccountRecoveryRequest",
+      "description": "Server-only account recovery ticket.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "status": { "type": "string" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "status", "expiresAt"]
+    },
+    "SecurityAuditLog": {
+      "title": "SecurityAuditLog",
+      "description": "Immutable backend-written audit log readable only by admins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "eventType": { "type": "string" },
+        "severity": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "eventType", "severity", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/public_profiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public non-PII marketplace profiles."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PrivateUser" },
+      "description": "Private PII and user settings isolated per owner."
+    },
+    "/users_private/{userId}": {
+      "schema": { "$ref": "#/entities/UserPrivateSecurity" },
+      "description": "Protected PII and server-controlled email/phone verification record."
+    },
+    "/security_settings/{userId}": {
+      "schema": { "$ref": "#/entities/SecuritySettings" },
+      "description": "Per-user security preferences and server-controlled MFA/sessionVersion state."
+    },
+    "/otp_challenges/{challengeId}": {
+      "schema": { "$ref": "#/entities/OtpChallenge" },
+      "description": "Server-only HMAC-hashed single-use OTP challenges."
+    },
+    "/trusted_devices/{deviceDocId}": {
+      "schema": { "$ref": "#/entities/TrustedDevice" },
+      "description": "Privacy-preserving trusted devices registry."
+    },
+    "/security_events/{eventId}": {
+      "schema": { "$ref": "#/entities/SecurityEvent" },
+      "description": "Owner-readable, server-appended security activity timeline."
+    },
+    "/session_registry/{sessionId}": {
+      "schema": { "$ref": "#/entities/SessionRecord" },
+      "description": "Server-enforced active and revoked session registry."
+    },
+    "/account_recovery_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/AccountRecoveryRequest" },
+      "description": "Server-only account recovery requests."
+    },
+    "/security_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/SecurityAuditLog" },
+      "description": "Immutable admin-only security audit trail."
+    },
+    "/users/{userId}/favorites/{listingId}": {
+      "schema": { "$ref": "#/entities/Favorite" },
+      "description": "User favorite listings."
+    },
+    "/users/{userId}/wishlist/{wishId}": {
+      "schema": { "$ref": "#/entities/WishItem" },
+      "description": "User wishlist items for smart matching."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Per-user real-time notifications."
+    },
+    "/listings/{listingId}": {
+      "schema": { "$ref": "#/entities/Listing" },
+      "description": "Marketplace listings across barter, purchase offers, and free donations."
+    },
+    "/offers/{offerId}": {
+      "schema": { "$ref": "#/entities/Offer" },
+      "description": "Participant-only barter proposals, purchase offers, and donation requests."
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatThread" },
+      "description": "Participant-only private chat threads."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages inside private chat threads."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Post-handover ratings and reviews."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/SafetyReport" },
+      "description": "Safety reports and dispute records."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/FeatureFlags" },
+      "description": "Application feature flags and controlled category toggles."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Trusted admin role registry."
+    },
+    "/donation_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/DonationNeedRequest" },
+      "description": "Community donation need requests in Khairak Lighairak."
+    }
+  }
+}

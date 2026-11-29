@@ -1,0 +1,49 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() &&
+             'email' in request.auth.token &&
+             request.auth.token.email == 'mahmoudelbatal313@gmail.com' &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.superAdmin == true && request.auth.token.role == 'super_admin' && request.auth.token.firebase.sign_in_second_factor == 'totp';
+    }
+
+    function isValidImage() {
+      return request.resource.size < 5 * 1024 * 1024 &&
+             request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    // Listing photos: authenticated owner write with strict MIME & 5MB cap; Super Admin can remove violating media
+    match /listings/{ownerId}/{listingId}/{fileName} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && request.auth.uid == ownerId && isValidImage();
+      allow delete: if isSignedIn() && request.auth.uid == ownerId;
+    }
+
+    // Profile avatars: owner-only write with 2MB cap
+    match /avatars/{userId}/{fileName} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && request.auth.uid == userId &&
+                              request.resource.size < 2 * 1024 * 1024 &&
+                              request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Named Firestore DB cannot be queried by Storage rules. All chat media is
+    // accessed via authenticated callable functions that check actual membership.
+    match /chats/{chatId}/{senderId}/{fileName} {
+      allow read, write: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

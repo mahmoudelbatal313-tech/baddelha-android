@@ -1,0 +1,1116 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVE HELPERS ---
+    function isSignedIn() {
+      return request.auth != null &&
+             (!('firebase' in request.auth.token) || (request.auth.token.firebase.sign_in_provider != 'phone' &&
+              (!('sign_in_second_factor' in request.auth.token.firebase) || request.auth.token.firebase.sign_in_second_factor != 'phone')));
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.email == 'mahmoudelbatal313@gmail.com' &&
+             request.auth.token.email_verified == true && request.auth.token.superAdmin == true &&
+             request.auth.token.role == 'super_admin' && request.auth.token.firebase.sign_in_second_factor == 'totp' &&
+             exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.email == request.auth.token.email &&
+             get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin';
+    }
+
+    function isVerifiedPrivateUser() {
+      let priv = get(/databases/$(database)/documents/users_private/$(request.auth.uid)).data;
+      return priv.accountStatus == 'ACTIVE' && priv.emailVerified == true &&
+             priv.email == request.auth.token.email && request.auth.token.email_verified == true &&
+             priv.ageConfirmed18Plus == true;
+    }
+
+    function isMarketplaceVerified() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users_private/$(request.auth.uid)) &&
+             isVerifiedPrivateUser() &&
+             (!exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.accountStatus == 'ACTIVE');
+    }
+
+    function canPublishListing() {
+      return isMarketplaceVerified() &&
+        get(/databases/$(database)/documents/users_private/$(request.auth.uid)).data.phoneE164.matches('^\\+201[0125][0-9]{8}$');
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+
+    function isValidPublicProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 60 &&
+              data.governorate is string && data.governorate.size() >= 1 && data.governorate.size() <= 60 &&
+             data.district is string && data.district.size() >= 1 && data.district.size() <= 80 &&
+             (!('cityId' in data) || (data.cityId is string && data.cityId.size() <= 80)) &&
+             (!('villageId' in data) || (data.villageId is string && data.villageId.size() <= 80)) &&
+             (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 2048)) &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 300)) &&
+             data.verified is bool &&
+             data.ratingAvg is number && data.ratingAvg >= 0 && data.ratingAvg <= 5 &&
+             data.ratingCount is int && data.ratingCount >= 0 &&
+             data.completedTrades is int && data.completedTrades >= 0 &&
+             data.completedDonations is int && data.completedDonations >= 0 &&
+             data.preferredCategories is list && data.preferredCategories.size() <= 12 &&
+             (data.preferredCategories.size() == 0 || data.preferredCategories[0] is string) &&
+             data.publicVisible is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPrivateUser(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.email is string && data.email.size() <= 160 &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+             (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 512)) &&
+             data.showLocationDistrict is bool &&
+             data.allowPurchaseOffers is bool &&
+             data.notificationsEnabled is bool &&
+             data.blockedUserIds is list && data.blockedUserIds.size() <= 100 &&
+             (data.blockedUserIds.size() == 0 || data.blockedUserIds[0] is string) &&
+             data.language in ['ar', 'en'] &&
+             data.accountStatus in ['ACTIVE', 'SUSPENDED', 'DELETION_REQUESTED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserPrivateSecurity(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+             data.email is string && data.email.size() <= 254 &&
+             data.phoneE164 is string && (data.phoneE164 == '' || data.phoneE164.matches('^\\+201[0125][0-9]{8}$')) &&
+             data.emailVerified is bool &&
+             data.phoneVerified is bool &&
+             data.ageConfirmed18Plus is bool &&
+             data.trustLevel in ['UNVERIFIED', 'PARTIAL', 'VERIFIED', 'ADMIN'] &&
+             data.adminMfaRequired is bool &&
+             data.isAdmin is bool &&
+             data.linkedProviders is list && data.linkedProviders.size() <= 10 &&
+             data.accountStatus in ['ACTIVE', 'LOCKED', 'RECOVERY_PENDING', 'DELETED'] &&
+             isValidTimestamp(data.termsAcceptedAt) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSecuritySettings(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.biometricEnabledOnAnyDevice is bool &&
+             data.mfaEnrolled is bool &&
+             data.mfaMethods is list && data.mfaMethods.size() <= 5 &&
+             data.mfaRequired is bool &&
+             data.newDeviceAlerts is bool &&
+             data.loginNotifications is bool &&
+             data.sessionVersion is int && data.sessionVersion >= 1 &&
+             data.failedLoginAttempts is int && data.failedLoginAttempts >= 0 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTrustedDevice(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.deviceId is string && data.deviceId.size() >= 8 && data.deviceId.size() <= 128 &&
+             data.deviceName is string && data.deviceName.size() >= 1 && data.deviceName.size() <= 80 &&
+             data.deviceModel is string && data.deviceModel.size() >= 1 && data.deviceModel.size() <= 80 &&
+             data.androidVersion is string && data.androidVersion.size() >= 1 && data.androidVersion.size() <= 60 &&
+             data.approximateRegion is string && data.approximateRegion.size() >= 1 && data.approximateRegion.size() <= 60 &&
+             data.biometricEnrolled is bool &&
+             data.trusted is bool &&
+             data.status in ['ACTIVE', 'REVOKED'] &&
+             isValidTimestamp(data.firstSeenAt) &&
+             isValidTimestamp(data.lastActiveAt);
+    }
+
+    function isValidFavorite(data) {
+      return data.listingId is string && data.listingId.size() >= 1 && data.listingId.size() <= 128 &&
+             data.listingTitle is string && data.listingTitle.size() >= 1 && data.listingTitle.size() <= 120 &&
+             data.listingMode in ['BARTER_ONLY', 'BARTER_OR_PURCHASE', 'PURCHASE_ONLY', 'FREE_DONATION'] &&
+             data.governorate is string && data.governorate.size() >= 1 && data.governorate.size() <= 60 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidWish(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 50 &&
+             data.governorate is string && data.governorate.size() >= 1 && data.governorate.size() <= 60 &&
+             (!('estimatedBudgetEgp' in data) || (data.estimatedBudgetEgp is number && data.estimatedBudgetEgp >= 0 && data.estimatedBudgetEgp <= 200000000)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+             data.wantsDonation is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSavedSearch(data) {
+      return data.query is string && data.query.size() <= 120 &&
+             data.category is string && data.category.size() <= 50 &&
+             data.governorate is string && data.governorate.size() <= 60 &&
+             (!('mode' in data) || (data.mode is string && data.mode.size() <= 40)) &&
+             (data.query.size() >= 1 || data.category.size() >= 1 || data.governorate.size() >= 1) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidNotification(data) {
+      return data.recipientId is string && data.recipientId.size() >= 1 && data.recipientId.size() <= 128 &&
+             data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+             data.type in ['LISTING', 'OFFER_RECEIVED', 'OFFER_ACCEPTED', 'OFFER_REJECTED', 'OFFER_COUNTERED', 'COUNTEROFFER', 'DONATION_REQUEST', 'HANDOVER_CONFIRMED', 'RESERVATION_RELEASED', 'NEW_MESSAGE', 'SYSTEM'] &&
+             data.titleAr is string && data.titleAr.size() >= 1 && data.titleAr.size() <= 120 &&
+             data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 120 &&
+             data.bodyAr is string && data.bodyAr.size() >= 1 && data.bodyAr.size() <= 300 &&
+             data.bodyEn is string && data.bodyEn.size() >= 1 && data.bodyEn.size() <= 300 &&
+             data.refId is string && data.refId.size() <= 128 &&
+             data.read is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isCategoryAllowed(cat) {
+      return (
+        cat in ['mobile_phones', 'electronics', 'computers', 'home_appliances', 'furniture', 'clothes', 'baby_kids', 'books', 'antiques', 'collectibles', 'sports', 'photography', 'tools', 'services', 'real_estate', 'other'] ||
+        (cat == 'cars' &&
+         (!exists(/databases/$(database)/documents/app_config/feature_flags) ||
+          get(/databases/$(database)/documents/app_config/feature_flags).data.carsEnabled == true) &&
+         (!exists(/databases/$(database)/documents/app_config/settings) ||
+          !('carsEnabled' in get(/databases/$(database)/documents/app_config/settings).data) ||
+          get(/databases/$(database)/documents/app_config/settings).data.carsEnabled == true)) ||
+        (exists(/databases/$(database)/documents/categories/$(cat)) &&
+         get(/databases/$(database)/documents/categories/$(cat)).data.enabled == true)
+      );
+    }
+
+    function isValidRealEstateFields(data) {
+      return (!('realEstateDealType' in data) || data.realEstateDealType in ['SALE', 'RENT_MONTHLY', 'RENT_YEARLY', 'EXCHANGE_ONLY']) &&
+             (!('propertyType' in data) || data.propertyType in ['APARTMENT', 'VILLA', 'DUPLEX', 'STUDIO', 'CHALET', 'SHOP', 'OFFICE', 'LAND']) &&
+             (!('areaSqm' in data) || (data.areaSqm is int && data.areaSqm >= 1 && data.areaSqm <= 100000)) &&
+             (!('roomsCount' in data) || (data.roomsCount is int && data.roomsCount >= 0 && data.roomsCount <= 50)) &&
+             (!('bathroomsCount' in data) || (data.bathroomsCount is int && data.bathroomsCount >= 0 && data.bathroomsCount <= 20)) &&
+             (!('floorNumber' in data) || (data.floorNumber is int && data.floorNumber >= -2 && data.floorNumber <= 100)) &&
+             (!('finishingType' in data) || data.finishingType in ['SUPER_LUX', 'LUX', 'SEMI_FINISHED', 'CORE_SHELL', 'FURNISHED']);
+    }
+
+    function isValidVehicleFields(data) {
+      return (!('vehicleSubcategory' in data) || data.vehicleSubcategory in ['PASSENGER_CARS', 'TRUCKS_PICKUPS', 'MOTORCYCLES', 'MICROBUSES', 'COMMERCIAL_VEHICLES', 'SPARE_PARTS', 'ACCESSORIES']) &&
+             (!('vehicleBrand' in data) || (data.vehicleBrand is string && data.vehicleBrand.size() <= 60)) &&
+             (!('vehicleModel' in data) || (data.vehicleModel is string && data.vehicleModel.size() <= 60)) &&
+             (!('vehicleTrim' in data) || (data.vehicleTrim is string && data.vehicleTrim.size() <= 60)) &&
+             (!('vehicleYear' in data) || (data.vehicleYear is int && data.vehicleYear >= 1970 && data.vehicleYear <= 2027)) &&
+             (!('vehicleMileageKm' in data) || (data.vehicleMileageKm is int && data.vehicleMileageKm >= 0 && data.vehicleMileageKm <= 2000000)) &&
+             (!('vehicleTransmission' in data) || data.vehicleTransmission in ['AUTOMATIC', 'MANUAL', 'CVT', 'DSG_DCT', 'ELECTRIC_SINGLE']) &&
+             (!('vehicleFuelType' in data) || data.vehicleFuelType in ['PETROL', 'NATURAL_GAS', 'DIESEL', 'HYBRID', 'ELECTRIC']) &&
+             (!('vehicleEngineCc' in data) || (data.vehicleEngineCc is int && data.vehicleEngineCc >= 50 && data.vehicleEngineCc <= 12000)) &&
+             (!('vehicleColor' in data) || (data.vehicleColor is string && data.vehicleColor.size() <= 40)) &&
+             (!('vehiclePaintCondition' in data) || data.vehiclePaintCondition in ['FACTORY_ORIGINAL', 'FACTORY_INSIDE_REPAINTED_OUTSIDE', 'PARTIAL_REPAINT', 'FULL_REPAINT', 'NEEDS_BODYWORK']) &&
+             (!('vehicleLicenseStatus' in data) || data.vehicleLicenseStatus in ['VALID_PERSONAL', 'VALID_COMMERCIAL', 'EXPIRED_RENEWABLE', 'POWER_OF_ATTORNEY', 'NOT_APPLICABLE']) &&
+             (!('vehicleLicenseExpiry' in data) || (data.vehicleLicenseExpiry is string && data.vehicleLicenseExpiry.size() <= 30)) &&
+             (!('swapTargetType' in data) || data.swapTargetType in ['ANY_CAR', 'REAL_ESTATE', 'OTHER_ALLOWED_ITEM', 'CAR_OR_REAL_ESTATE']) &&
+             (!('desiredPriceDiffEgp' in data) || (data.desiredPriceDiffEgp is number && data.desiredPriceDiffEgp >= 0 && data.desiredPriceDiffEgp <= 200000000)) &&
+             (!('willingToPayDiff' in data) || data.willingToPayDiff is bool) &&
+             (!('defectsNotes' in data) || (data.defectsNotes is string && data.defectsNotes.size() <= 600));
+    }
+
+    function isValidListing(data) {
+      let photos = data.photoUrls;
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             data.description is string && data.description.size() >= 5 && data.description.size() <= 1500 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             data.condition in ['NEW', 'LIKE_NEW', 'GOOD', 'FAIR'] &&
+             data.mode in ['BARTER_ONLY', 'BARTER_OR_PURCHASE', 'PURCHASE_ONLY', 'FREE_DONATION'] &&
+             data.governorate is string && data.governorate.size() >= 1 && data.governorate.size() <= 60 &&
+             data.district is string && data.district.size() >= 1 && data.district.size() <= 80 &&
+             (!('cityId' in data) || (data.cityId is string && data.cityId.size() <= 80)) &&
+             (!('cityName' in data) || (data.cityName is string && data.cityName.size() <= 80)) &&
+             (!('villageId' in data) || (data.villageId is string && data.villageId.size() <= 80)) &&
+             (!('villageName' in data) || (data.villageName is string && data.villageName.size() <= 80)) &&
+             (!('showDistrict' in data) || data.showDistrict is bool) &&
+             data.approximateValueEgp is number && data.approximateValueEgp >= 0 && data.approximateValueEgp <= 200000000 &&
+             (data.mode != 'FREE_DONATION' || data.approximateValueEgp == 0) &&
+             (!('negotiable' in data) || data.negotiable is bool) &&
+             (!('allowPurchaseOffers' in data) || data.allowPurchaseOffers is bool) &&
+             (!('wantedInExchange' in data) || (data.wantedInExchange is string && data.wantedInExchange.size() <= 300)) &&
+             photos is list && photos.size() <= 10 &&
+             (photos.size() == 0 || (photos[0] is string && photos[0].size() <= 120000)) &&
+             (photos.size() < 2 || (photos[1] is string && photos[1].size() <= 120000)) &&
+             (photos.size() < 3 || (photos[2] is string && photos[2].size() <= 120000)) &&
+             data.serviceListing is bool &&
+             (data.category != 'real_estate' || isValidRealEstateFields(data)) &&
+             (data.category != 'cars' || isValidVehicleFields(data)) &&
+             (!('featured' in data) || data.featured is bool) &&
+             (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 400)) &&
+             (!('moderationNote' in data) || (data.moderationNote is string && data.moderationNote.size() <= 400)) &&
+             data.status in ['DRAFT', 'PENDING_REVIEW', 'ACTIVE', 'RESERVED', 'SOLD', 'SWAPPED', 'DONATED', 'COMPLETED', 'REJECTED', 'EXPIRED', 'REMOVED'] &&
+             data.reservedByOfferId is string && data.reservedByOfferId.size() <= 128 &&
+             data.reservedByUserId is string && data.reservedByUserId.size() <= 128 &&
+             data.moderationStatus in ['PENDING', 'APPROVED', 'FLAGGED', 'REJECTED', 'EDIT_REQUESTED', 'REMOVED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function canAdminUpdateListing() {
+      return isAdmin() &&
+             request.resource.data.ownerId == resource.data.ownerId &&
+             request.resource.data.createdAt == resource.data.createdAt &&
+             isValidTimestamp(request.resource.data.updatedAt) &&
+             (
+               (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'moderationStatus', 'featured', 'rejectionReason', 'moderationNote', 'updatedAt']) &&
+                request.resource.data.status in ['DRAFT', 'PENDING_REVIEW', 'ACTIVE', 'RESERVED', 'SOLD', 'SWAPPED', 'DONATED', 'COMPLETED', 'REJECTED', 'EXPIRED', 'REMOVED'] &&
+                request.resource.data.moderationStatus in ['PENDING', 'APPROVED', 'FLAGGED', 'REJECTED', 'EDIT_REQUESTED', 'REMOVED'] &&
+                (!('featured' in request.resource.data) || request.resource.data.featured is bool) &&
+                (!('rejectionReason' in request.resource.data) || (request.resource.data.rejectionReason is string && request.resource.data.rejectionReason.size() <= 400)) &&
+                (!('moderationNote' in request.resource.data) || (request.resource.data.moderationNote is string && request.resource.data.moderationNote.size() <= 400))) ||
+               isValidListing(request.resource.data)
+             );
+    }
+
+    function canTransitionListingStatus() {
+      return isSignedIn() &&
+             (resource.data.ownerId == request.auth.uid || resource.data.reservedByUserId == request.auth.uid) &&
+             request.resource.data.ownerId == resource.data.ownerId &&
+             request.resource.data.createdAt == resource.data.createdAt &&
+             isValidTimestamp(request.resource.data.updatedAt) &&
+             (
+               (resource.data.ownerId == request.auth.uid && resource.data.status == 'ACTIVE' && resource.data.reservedByOfferId == '' &&
+                request.resource.data.status == 'RESERVED' &&
+                request.resource.data.reservedByOfferId is string && request.resource.data.reservedByOfferId.size() >= 1 && request.resource.data.reservedByOfferId.size() <= 128 &&
+                request.resource.data.reservedByUserId is string && request.resource.data.reservedByUserId.size() >= 1 && request.resource.data.reservedByUserId.size() <= 128 &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reservedByOfferId', 'reservedByUserId', 'updatedAt'])) ||
+               (resource.data.ownerId == request.auth.uid && resource.data.status == 'RESERVED' &&
+                request.resource.data.status == 'ACTIVE' && request.resource.data.reservedByOfferId == '' && request.resource.data.reservedByUserId == '' &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reservedByOfferId', 'reservedByUserId', 'updatedAt'])) ||
+               (resource.data.ownerId == request.auth.uid && resource.data.status in ['ACTIVE', 'PENDING_REVIEW', 'DRAFT', 'REJECTED'] && request.resource.data.status == 'REMOVED' &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+               (resource.data.status == 'RESERVED' && request.resource.data.status in ['COMPLETED', 'SOLD', 'SWAPPED', 'DONATED'] &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']))
+             );
+    }
+
+    function canOwnerEditListing() {
+      return isSignedIn() &&
+             resource.data.ownerId == request.auth.uid &&
+             request.resource.data.ownerId == resource.data.ownerId &&
+             request.resource.data.createdAt == resource.data.createdAt &&
+             resource.data.status in ['ACTIVE', 'PENDING_REVIEW', 'DRAFT'] &&
+             request.resource.data.status == resource.data.status &&
+             request.resource.data.moderationStatus == resource.data.moderationStatus &&
+             (!('featured' in request.resource.data) || !('featured' in resource.data) || request.resource.data.featured == resource.data.featured) &&
+             !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ownerId', 'createdAt', 'status', 'moderationStatus', 'featured', 'reservedByOfferId', 'reservedByUserId', 'rejectionReason', 'moderationNote']) &&
+             request.resource.data.keys().size() <= 50 &&
+             isCategoryAllowed(request.resource.data.category) &&
+             isValidListing(request.resource.data);
+    }
+
+    function isValidReviewForOffer(data) {
+      let offerPath = /databases/$(database)/documents/offers/$(data.offerId);
+      return exists(offerPath) &&
+             get(offerPath).data.status == 'COMPLETED' &&
+             request.auth.uid in get(offerPath).data.participantIds &&
+             data.revieweeId in get(offerPath).data.participantIds &&
+             data.listingId == get(offerPath).data.listingId;
+    }
+
+    function isValidOffer(data) {
+      return data.listingId is string && data.listingId.size() >= 1 && data.listingId.size() <= 128 &&
+             data.listingTitle is string && data.listingTitle.size() >= 1 && data.listingTitle.size() <= 120 &&
+             data.listingOwnerId is string && data.listingOwnerId.size() >= 1 && data.listingOwnerId.size() <= 128 &&
+             data.listingOwnerName is string && data.listingOwnerName.size() >= 1 && data.listingOwnerName.size() <= 80 &&
+             data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             data.offerType in ['BARTER', 'PURCHASE', 'DONATION_REQUEST'] &&
+             data.offeredListingIds is list && data.offeredListingIds.size() <= 5 &&
+             (data.offeredListingIds.size() == 0 || data.offeredListingIds[0] is string) &&
+             data.offeredItemsSummary is string && data.offeredItemsSummary.size() <= 500 &&
+             data.proposedPriceEgp is number && data.proposedPriceEgp >= 0 && data.proposedPriceEgp <= 200000000 &&
+             (!('counterPriceEgp' in data) || (data.counterPriceEgp is number && data.counterPriceEgp > 0 && data.counterPriceEgp <= 200000000)) &&
+             data.message is string && data.message.size() <= 600 &&
+             data.status in ['PENDING', 'COUNTERED', 'ACCEPTED', 'REJECTED', 'CANCELLED', 'COMPLETED'] &&
+             data.participantIds is list && data.participantIds.size() == 2 &&
+             data.participantIds[0] is string && data.participantIds[1] is string &&
+             (!('handoverCode' in data) || (data.handoverCode is string && data.handoverCode.size() <= 8)) &&
+             (!('ownerConfirmedHandover' in data) || data.ownerConfirmedHandover is bool) &&
+             (!('senderConfirmedHandover' in data) || data.senderConfirmedHandover is bool) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function matchesListingMode(listing, offer) {
+      return listing.status == 'ACTIVE' &&
+             listing.moderationStatus == 'APPROVED' &&
+             listing.ownerId == offer.listingOwnerId &&
+             (
+               (listing.mode == 'FREE_DONATION' && offer.offerType == 'DONATION_REQUEST' && offer.proposedPriceEgp == 0 && offer.offeredListingIds.size() == 0) ||
+               (listing.mode == 'BARTER_ONLY' && (
+                 (offer.offerType == 'BARTER' && offer.proposedPriceEgp >= 0) ||
+                 (offer.offerType == 'PURCHASE' && offer.proposedPriceEgp > 0 && 'allowPurchaseOffers' in listing && listing.allowPurchaseOffers == true)
+               )) ||
+               (listing.mode == 'PURCHASE_ONLY' && offer.offerType == 'PURCHASE' && offer.proposedPriceEgp > 0) ||
+               (listing.mode == 'BARTER_OR_PURCHASE' && (
+                 (offer.offerType == 'BARTER' && offer.proposedPriceEgp >= 0) ||
+                 (offer.offerType == 'PURCHASE' && offer.proposedPriceEgp > 0)
+               ))
+             );
+    }
+
+    function isValidChatThread(data) {
+      return data.participantIds is list && data.participantIds.size() == 2 &&
+             data.participantIds[0] is string && data.participantIds[1] is string &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+             data.buyerId is string && data.buyerId.size() >= 1 && data.buyerId.size() <= 128 &&
+             data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 80 &&
+             data.listingId is string && data.listingId.size() >= 1 && data.listingId.size() <= 128 &&
+             data.listingTitle is string && data.listingTitle.size() >= 1 && data.listingTitle.size() <= 120 &&
+             (!('offerId' in data) || (data.offerId is string && data.offerId.size() <= 128)) &&
+             (!('lastReadBy' in data) || (data.lastReadBy is map && data.lastReadBy.size() <= 2)) &&
+             (!('hiddenBy' in data) || (data.hiddenBy is list && data.hiddenBy.size() <= 2)) &&
+             data.lastMessage is string && data.lastMessage.size() <= 600 &&
+             data.lastSenderId is string && data.lastSenderId.size() >= 1 && data.lastSenderId.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessage(data) {
+      return data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+             (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 150000)) &&
+             (!('messageType' in data) || data.messageType in ['TEXT', 'IMAGE', 'MEETUP', 'LISTING_CARD']) &&
+             data.participantIds is list && data.participantIds.size() == 2 &&
+             data.participantIds[0] is string && data.participantIds[1] is string &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidReview(data) {
+      return data.offerId is string && data.offerId.size() >= 1 && data.offerId.size() <= 128 &&
+             data.listingId is string && data.listingId.size() >= 1 && data.listingId.size() <= 128 &&
+             data.reviewerId is string && data.reviewerId.size() >= 1 && data.reviewerId.size() <= 128 &&
+             data.reviewerName is string && data.reviewerName.size() >= 1 && data.reviewerName.size() <= 80 &&
+             data.revieweeId is string && data.revieweeId.size() >= 1 && data.revieweeId.size() <= 128 &&
+             data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+             (!('responseSpeedRating' in data) || (data.responseSpeedRating is int && data.responseSpeedRating >= 1 && data.responseSpeedRating <= 5)) &&
+             (!('commitmentRating' in data) || (data.commitmentRating is int && data.commitmentRating >= 1 && data.commitmentRating <= 5)) &&
+             (!('accuracyRating' in data) || (data.accuracyRating is int && data.accuracyRating >= 1 && data.accuracyRating <= 5)) &&
+             data.comment is string && data.comment.size() <= 500 &&
+             data.publicVisible is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidReport(data) {
+      return data.reporterId is string && data.reporterId.size() >= 1 && data.reporterId.size() <= 128 &&
+             data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 80 &&
+             data.targetType in ['LISTING', 'USER', 'OFFER'] &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             data.reason in ['SCAM', 'PROHIBITED_ITEM', 'HARASSMENT', 'FAKE_LISTING', 'DISPUTE', 'OTHER'] &&
+             (!('priority' in data) || data.priority in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']) &&
+             data.details is string && data.details.size() >= 3 && data.details.size() <= 1000 &&
+             data.status in ['OPEN', 'REVIEWED', 'RESOLVED', 'DISMISSED'] &&
+             (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 500)) &&
+             (!('actionTaken' in data) || (data.actionTaken is string && data.actionTaken.size() <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFeatureFlags(data) {
+      return data.carsEnabled is bool &&
+             data.realEstateEnabled is bool &&
+             data.multiPartyExchangeEnabled is bool &&
+             data.aiAssistantEnabled is bool &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAppSettings(data) {
+      return data.saleEnabled is bool &&
+             data.barterEnabled is bool &&
+             data.donationsEnabled is bool &&
+             data.carsEnabled is bool &&
+             data.realEstateEnabled is bool &&
+             data.maxPhotosPerListing is int && data.maxPhotosPerListing >= 1 && data.maxPhotosPerListing <= 10 &&
+             data.maxListingsPerUser is int && data.maxListingsPerUser >= 1 && data.maxListingsPerUser <= 500 &&
+             data.listingExpiryDays is int && data.listingExpiryDays >= 7 && data.listingExpiryDays <= 365 &&
+             (!('smsOtpEnabled' in data) || data.smsOtpEnabled == false) &&
+             data.requirePreModeration is bool &&
+             data.maintenanceMode is bool &&
+             data.minSupportedVersionCode is int && data.minSupportedVersionCode >= 1 &&
+             data.latestVersionCode is int && data.latestVersionCode >= 1 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidManagedCategory(data) {
+      return data.nameAr is string && data.nameAr.size() >= 1 && data.nameAr.size() <= 80 &&
+             data.nameEn is string && data.nameEn.size() >= 1 && data.nameEn.size() <= 80 &&
+             data.enabled is bool &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 9999 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSupportTicket(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             data.type in ['TECHNICAL_ISSUE', 'COMPLAINT', 'CONTACT_ADMIN', 'SUGGESTION'] &&
+             data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 120 &&
+             data.message is string && data.message.size() >= 5 && data.message.size() <= 1500 &&
+             data.status in ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'] &&
+             (!('adminReply' in data) || (data.adminReply is string && data.adminReply.size() <= 1500)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAuditLog(data) {
+      return data.adminUid == request.auth.uid &&
+             data.adminEmail == 'mahmoudelbatal313@gmail.com' &&
+             data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+             data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 60 &&
+             data.targetId is string && data.targetId.size() <= 128 &&
+             data.details is string && data.details.size() <= 600 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidDonationNeed(data) {
+      return data.requesterId is string && data.requesterId.size() >= 1 && data.requesterId.size() <= 128 &&
+             data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 80 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             (!('description' in data) || (data.description is string && data.description.size() <= 500)) &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 50 &&
+             data.governorate is string && data.governorate.size() >= 1 && data.governorate.size() <= 60 &&
+             data.status in ['OPEN', 'FULFILLED', 'REMOVED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFcmTokenDoc(data, deviceId) {
+      return data.deviceId == deviceId &&
+             data.token is string && data.token.size() >= 10 && data.token.size() <= 512 &&
+             data.platform in ['android', 'ios', 'web'] &&
+             (!('appVersion' in data) || (data.appVersion is string && data.appVersion.size() <= 40)) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLocationRequest(data) {
+      return data.requesterId is string && data.requesterId.size() >= 1 && data.requesterId.size() <= 128 &&
+             data.governorateId is string && data.governorateId.size() >= 1 && data.governorateId.size() <= 60 &&
+             data.cityId is string && data.cityId.size() >= 1 && data.cityId.size() <= 80 &&
+             data.areaNameAr is string && data.areaNameAr.size() >= 2 && data.areaNameAr.size() <= 60 &&
+             (!('areaNameEn' in data) || (data.areaNameEn is string && data.areaNameEn.size() <= 60)) &&
+             data.areaType in ['VILLAGE', 'NEIGHBORHOOD', 'EZBA', 'NAGA', 'COMPOUND', 'OTHER'] &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCustomLocation(data) {
+      return data.governorateId is string && data.governorateId.size() >= 1 && data.governorateId.size() <= 60 &&
+             data.cityId is string && data.cityId.size() >= 1 && data.cityId.size() <= 80 &&
+             data.areaNameAr is string && data.areaNameAr.size() >= 2 && data.areaNameAr.size() <= 60 &&
+             data.areaNameEn is string && data.areaNameEn.size() <= 60 &&
+             data.areaType in ['VILLAGE', 'NEIGHBORHOOD', 'EZBA', 'NAGA', 'COMPOUND', 'OTHER'] &&
+             data.active is bool &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // =========================================================================
+    // PROTECTED SECURITY & AUTHENTICATION COLLECTIONS
+    // =========================================================================
+
+    // 1. users_private: Strictly isolated PII + server-authoritative verification flags
+    match /users_private/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      // Owner can only initialize an UNVERIFIED (or Google-token-verified email) record;
+      // phoneVerified, isAdmin, adminMfaRequired, and trustLevel=VERIFIED are SERVER-ONLY.
+      allow create: if isOwner(userId) && isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().email == request.auth.token.email &&
+                       incoming().phoneVerified == false &&
+                       incoming().isAdmin == false &&
+                       incoming().adminMfaRequired == false &&
+                       incoming().accountStatus == 'ACTIVE' &&
+                       (
+                         (incoming().emailVerified == false && incoming().trustLevel == 'UNVERIFIED') ||
+                         (incoming().emailVerified == true &&
+                          incoming().trustLevel == 'PARTIAL' &&
+                          'email_verified' in request.auth.token &&
+                          request.auth.token.email_verified == true)
+                       ) &&
+                       incoming().keys().hasAll(['userId', 'fullName', 'email', 'phoneE164', 'emailVerified', 'phoneVerified', 'termsAcceptedAt', 'ageConfirmed18Plus', 'trustLevel', 'adminMfaRequired', 'isAdmin', 'linkedProviders', 'accountStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'fullName', 'email', 'phoneE164', 'emailVerified', 'phoneVerified', 'termsAcceptedAt', 'ageConfirmed18Plus', 'trustLevel', 'adminMfaRequired', 'isAdmin', 'linkedProviders', 'accountStatus', 'createdAt', 'updatedAt']) &&
+                       isValidUserPrivateSecurity(incoming());
+
+      // Only initial contact data may be filled by its owner before email verification.
+      allow update: if isOwner(userId) && existing().accountStatus == 'ACTIVE' &&
+                       existing().emailVerified == false && existing().phoneE164 == '' &&
+                       incoming().phoneE164.matches('^\\+201[0125][0-9]{8}$') &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['phoneE164', 'updatedAt']) &&
+                       isValidTimestamp(incoming().updatedAt);
+      allow delete: if false;
+    }
+
+    // 2. security_settings: Owner reads & toggles safe notification prefs; server controls MFA/sessionVersion/locks
+    match /security_settings/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId) && isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().mfaEnrolled == false &&
+                       incoming().mfaRequired == false &&
+                       incoming().mfaMethods.size() == 0 &&
+                       incoming().sessionVersion == 1 &&
+                       incoming().failedLoginAttempts == 0 &&
+                       incoming().keys().hasAll(['userId', 'biometricEnabledOnAnyDevice', 'mfaEnrolled', 'mfaMethods', 'mfaRequired', 'newDeviceAlerts', 'loginNotifications', 'sessionVersion', 'failedLoginAttempts', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'biometricEnabledOnAnyDevice', 'mfaEnrolled', 'mfaMethods', 'mfaRequired', 'newDeviceAlerts', 'loginNotifications', 'sessionVersion', 'failedLoginAttempts', 'updatedAt']) &&
+                       isValidSecuritySettings(incoming());
+
+      allow update: if isOwner(userId) && isValidId(userId) &&
+                       isValidSecuritySettings(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().mfaEnrolled == existing().mfaEnrolled &&
+                       incoming().mfaMethods == existing().mfaMethods &&
+                       incoming().mfaRequired == existing().mfaRequired &&
+                       incoming().sessionVersion == existing().sessionVersion &&
+                       incoming().failedLoginAttempts == existing().failedLoginAttempts &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['newDeviceAlerts', 'loginNotifications', 'biometricEnabledOnAnyDevice', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // 3. otp_challenges: 100% SERVER-ONLY (Admin SDK only, never readable or writable by clients)
+    match /otp_challenges/{challengeId} {
+      allow read, write: if false;
+    }
+
+    // 4. trusted_devices: Privacy-preserving device registry scoped to owner
+    match /trusted_devices/{deviceDocId} {
+      allow get: if isSignedIn() && isValidId(deviceDocId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(deviceDocId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'ACTIVE' &&
+                       incoming().trusted == true &&
+                       incoming().keys().hasAll(['userId', 'deviceId', 'deviceName', 'deviceModel', 'androidVersion', 'approximateRegion', 'biometricEnrolled', 'trusted', 'status', 'firstSeenAt', 'lastActiveAt']) &&
+                       incoming().keys().hasOnly(['userId', 'deviceId', 'deviceName', 'deviceModel', 'androidVersion', 'approximateRegion', 'biometricEnrolled', 'trusted', 'status', 'firstSeenAt', 'lastActiveAt']) &&
+                       isValidTrustedDevice(incoming());
+
+      // Owner cannot un-revoke a server-revoked device; only safe non-privileged fields editable while ACTIVE
+      allow update: if isSignedIn() && isValidId(deviceDocId) &&
+                       existing().userId == request.auth.uid &&
+                       existing().status == 'ACTIVE' &&
+                       incoming().userId == existing().userId &&
+                       incoming().deviceId == existing().deviceId &&
+                       incoming().status == 'ACTIVE' &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['deviceName', 'biometricEnrolled', 'trusted', 'lastActiveAt']) &&
+                       isValidTrustedDevice(incoming());
+
+      allow delete: if false;
+    }
+
+    // 5. security_events: Owner & Admin read-only; append-only via trusted Cloud Functions
+    match /security_events/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // 6. session_registry: Server-enforced active/revoked session registry (read-only to owner/admin)
+    match /session_registry/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // 7. account_recovery_requests: 100% SERVER-ONLY (prevents enumeration & forgery)
+    match /account_recovery_requests/{requestId} {
+      allow read, write: if false;
+    }
+
+    // 8. security_audit_logs: Immutable to ordinary users (Admin read-only, Admin SDK write-only)
+    match /security_audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 9. rate_limits: 100% SERVER-ONLY
+    match /rate_limits/{bucketId} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // EXISTING MARKETPLACE COLLECTIONS (PRESERVED & HARDENED)
+    // =========================================================================
+
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    match /app_config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(configId) && (
+        (configId == 'feature_flags' &&
+         incoming().keys().hasAll(['carsEnabled', 'realEstateEnabled', 'multiPartyExchangeEnabled', 'aiAssistantEnabled', 'updatedAt']) &&
+         incoming().keys().hasOnly(['carsEnabled', 'realEstateEnabled', 'multiPartyExchangeEnabled', 'aiAssistantEnabled', 'updatedAt']) &&
+         isValidFeatureFlags(incoming())) ||
+        (configId == 'settings' && isValidAppSettings(incoming())) ||
+        (configId == 'policies' && isValidTimestamp(incoming().updatedAt))
+      );
+      allow delete: if false;
+    }
+
+    match /categories/{categoryId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(categoryId) && isValidManagedCategory(incoming());
+      allow delete: if isAdmin() && isValidId(categoryId);
+    }
+
+    match /support_tickets/{ticketId} {
+      allow get: if isSignedIn() && isValidId(ticketId) && (resource == null || existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(ticketId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'OPEN' &&
+                       incoming().adminReply == '' &&
+                       incoming().keys().hasAll(['userId', 'userName', 'userEmail', 'type', 'subject', 'message', 'status', 'adminReply', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'userName', 'userEmail', 'type', 'subject', 'message', 'status', 'adminReply', 'createdAt', 'updatedAt']) &&
+                       isValidSupportTicket(incoming());
+      allow update: if isAdmin() && isValidId(ticketId) &&
+                       isValidSupportTicket(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /admin_notifications/{campaignId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(campaignId) &&
+                       incoming().adminUid == request.auth.uid &&
+                       isValidTimestamp(incoming().createdAt);
+      allow update, delete: if false;
+    }
+
+    match /admin_audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidAuditLog(incoming());
+      // Strictly immutable audit log — never editable or deletable even by Admin
+      allow update, delete: if false;
+    }
+
+    match /user_warnings/{warningId} {
+      allow get: if isSignedIn() && isValidId(warningId) && (resource == null || existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAdmin() && isValidId(warningId) &&
+                       incoming().adminUid == request.auth.uid &&
+                       incoming().userId is string && incoming().userId.size() >= 1 &&
+                       incoming().reason is string && incoming().reason.size() >= 2 && incoming().reason.size() <= 120 &&
+                       incoming().message is string && incoming().message.size() >= 2 && incoming().message.size() <= 600 &&
+                       incoming().acknowledged == false &&
+                       isValidTimestamp(incoming().createdAt);
+      allow update: if isSignedIn() && isValidId(warningId) &&
+                       existing().userId == request.auth.uid &&
+                       incoming().acknowledged == true &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['acknowledged']);
+      allow delete: if false;
+    }
+
+    match /public_profiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && (resource.data.publicVisible == true || resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isOwner(userId) && isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().verified == false &&
+                       incoming().ratingAvg == 0 &&
+                       incoming().ratingCount == 0 &&
+                       incoming().completedTrades == 0 &&
+                       incoming().completedDonations == 0 &&
+                       incoming().publicVisible == true &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'governorate', 'district', 'verified', 'ratingAvg', 'ratingCount', 'completedTrades', 'completedDonations', 'preferredCategories', 'publicVisible', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'governorate', 'district', 'cityId', 'villageId', 'avatarUrl', 'bio', 'verified', 'ratingAvg', 'ratingCount', 'completedTrades', 'completedDonations', 'preferredCategories', 'publicVisible', 'createdAt', 'updatedAt']) &&
+                       isValidPublicProfile(incoming());
+
+      allow update: if isSignedIn() && isValidId(userId) &&
+                       isValidPublicProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (isOwner(userId) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'governorate', 'district', 'cityId', 'villageId', 'avatarUrl', 'bio', 'preferredCategories', 'updatedAt'])) ||
+                         (isOwner(userId) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['completedTrades', 'updatedAt']) &&
+                          incoming().completedTrades == existing().completedTrades + 1) ||
+                         (isOwner(userId) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['completedDonations', 'updatedAt']) &&
+                          incoming().completedDonations == existing().completedDonations + 1)
+                       );
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId) && isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().accountStatus == 'ACTIVE' &&
+                       incoming().keys().hasAll(['userId', 'email', 'showLocationDistrict', 'allowPurchaseOffers', 'notificationsEnabled', 'blockedUserIds', 'language', 'accountStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'phone', 'fcmToken', 'showLocationDistrict', 'allowPurchaseOffers', 'notificationsEnabled', 'blockedUserIds', 'language', 'accountStatus', 'createdAt', 'updatedAt']) &&
+                       isValidPrivateUser(incoming());
+
+      allow update: if isSignedIn() && isValidId(userId) &&
+                       isValidPrivateUser(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (isOwner(userId) &&
+                          existing().accountStatus != 'SUSPENDED' &&
+                          incoming().accountStatus in ['ACTIVE', 'DELETION_REQUESTED'] &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'fcmToken', 'showLocationDistrict', 'allowPurchaseOffers', 'notificationsEnabled', 'blockedUserIds', 'language', 'accountStatus', 'updatedAt']))
+                       );
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      match /favorites/{listingId} {
+        allow get: if isOwner(userId) && isValidId(listingId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(listingId) &&
+                         incoming().listingId == listingId &&
+                         incoming().keys().hasAll(['listingId', 'listingTitle', 'listingMode', 'governorate', 'createdAt']) &&
+                         incoming().keys().hasOnly(['listingId', 'listingTitle', 'listingMode', 'governorate', 'createdAt']) &&
+                         isValidFavorite(incoming());
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(listingId);
+      }
+
+      match /wishlist/{wishId} {
+        allow get: if isOwner(userId) && isValidId(wishId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(wishId) &&
+                         incoming().keys().hasAll(['title', 'category', 'governorate', 'wantsDonation', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['title', 'category', 'governorate', 'estimatedBudgetEgp', 'notes', 'wantsDonation', 'createdAt', 'updatedAt']) &&
+                         isValidWish(incoming());
+        allow update: if isOwner(userId) && isValidId(wishId) &&
+                         isValidWish(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'governorate', 'estimatedBudgetEgp', 'notes', 'wantsDonation', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(wishId);
+      }
+
+      match /notifications/{notificationId} {
+        allow get: if isOwner(userId) && isValidId(notificationId);
+        allow list: if isOwner(userId);
+        allow create: if isSignedIn() && isValidId(userId) && isValidId(notificationId) &&
+                         incoming().senderId == request.auth.uid &&
+                         incoming().recipientId == userId &&
+                         incoming().read == false &&
+                         incoming().keys().hasAll(['recipientId', 'senderId', 'type', 'titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'refId', 'read', 'createdAt']) &&
+                         incoming().keys().hasOnly(['recipientId', 'senderId', 'type', 'titleAr', 'titleEn', 'bodyAr', 'bodyEn', 'refId', 'read', 'createdAt']) &&
+                         isValidNotification(incoming());
+        allow update: if isOwner(userId) && isValidId(notificationId) &&
+                         isValidNotification(incoming()) &&
+                         incoming().recipientId == existing().recipientId &&
+                         incoming().senderId == existing().senderId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+        allow delete: if isOwner(userId) && isValidId(notificationId);
+      }
+
+      match /saved_searches/{searchId} {
+        allow get: if isOwner(userId) && isValidId(searchId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(searchId) &&
+                         incoming().keys().hasAll(['query', 'category', 'governorate', 'createdAt']) &&
+                         incoming().keys().hasOnly(['query', 'category', 'governorate', 'mode', 'createdAt']) &&
+                         isValidSavedSearch(incoming());
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(searchId);
+      }
+
+      // Multi-device FCM registration tokens: strictly owner-only per installation deviceId
+      match /fcm_tokens/{deviceId} {
+        allow get: if isOwner(userId) && isValidId(deviceId);
+        allow list: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidId(deviceId) &&
+                                 incoming().keys().hasAll(['deviceId', 'token', 'platform', 'updatedAt']) &&
+                                 incoming().keys().hasOnly(['deviceId', 'token', 'platform', 'appVersion', 'updatedAt']) &&
+                                 isValidFcmTokenDoc(incoming(), deviceId);
+        allow delete: if isOwner(userId) && isValidId(deviceId);
+      }
+    }
+
+    match /listings/{listingId} {
+      allow get: if isSignedIn() && isValidId(listingId) &&
+                    (resource == null || existing().moderationStatus == 'APPROVED' || existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (resource.data.moderationStatus == 'APPROVED' || resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if canPublishListing() && isValidId(listingId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       (
+                         (incoming().status == 'ACTIVE' && incoming().moderationStatus == 'APPROVED' &&
+                          (!exists(/databases/$(database)/documents/app_config/settings) ||
+                           !('requirePreModeration' in get(/databases/$(database)/documents/app_config/settings).data) ||
+                           get(/databases/$(database)/documents/app_config/settings).data.requirePreModeration == false)) ||
+                         (incoming().status == 'PENDING_REVIEW' && incoming().moderationStatus == 'PENDING')
+                       ) &&
+                       (!('featured' in incoming()) || incoming().featured == false) &&
+                       incoming().reservedByOfferId == '' &&
+                       incoming().reservedByUserId == '' &&
+                       isCategoryAllowed(incoming().category) &&
+                       incoming().keys().hasAll(['ownerId', 'ownerName', 'title', 'description', 'category', 'condition', 'mode', 'governorate', 'district', 'approximateValueEgp', 'photoUrls', 'serviceListing', 'status', 'reservedByOfferId', 'reservedByUserId', 'moderationStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'ownerName', 'title', 'description', 'category', 'condition', 'mode', 'governorate', 'district', 'cityId', 'cityName', 'villageId', 'villageName', 'showDistrict', 'approximateValueEgp', 'negotiable', 'allowPurchaseOffers', 'wantedInExchange', 'photoUrls', 'serviceListing', 'realEstateDealType', 'propertyType', 'areaSqm', 'roomsCount', 'bathroomsCount', 'floorNumber', 'finishingType', 'vehicleSubcategory', 'vehicleBrand', 'vehicleModel', 'vehicleTrim', 'vehicleYear', 'vehicleMileageKm', 'vehicleTransmission', 'vehicleFuelType', 'vehicleEngineCc', 'vehicleColor', 'vehiclePaintCondition', 'vehicleLicenseStatus', 'vehicleLicenseExpiry', 'swapTargetType', 'desiredPriceDiffEgp', 'willingToPayDiff', 'defectsNotes', 'featured', 'status', 'reservedByOfferId', 'reservedByUserId', 'moderationStatus', 'createdAt', 'updatedAt']) &&
+                       isValidListing(incoming());
+
+      allow update: if isValidId(listingId) && canAdminUpdateListing();
+      allow update: if isMarketplaceVerified() && isValidId(listingId) && canTransitionListingStatus();
+      allow update: if canPublishListing() && isValidId(listingId) && canOwnerEditListing();
+
+      allow delete: if isSignedIn() && isValidId(listingId) &&
+                       ((existing().ownerId == request.auth.uid && existing().status in ['ACTIVE', 'PENDING_REVIEW', 'DRAFT', 'REJECTED', 'REMOVED']) || isAdmin());
+    }
+
+    match /offers/{offerId} {
+      allow get: if isSignedIn() && isValidId(offerId) &&
+                    (resource == null || request.auth.uid in existing().participantIds || isAdmin());
+      allow list: if isSignedIn() &&
+                     (request.auth.uid in resource.data.participantIds || isAdmin());
+
+      allow create: if isMarketplaceVerified() && isValidId(offerId) &&
+                       incoming().senderId == request.auth.uid &&
+                       incoming().senderId != incoming().listingOwnerId &&
+                       incoming().status == 'PENDING' &&
+                       incoming().participantIds.hasAll([incoming().listingOwnerId, request.auth.uid]) &&
+                       incoming().keys().hasAll(['listingId', 'listingTitle', 'listingOwnerId', 'listingOwnerName', 'senderId', 'senderName', 'offerType', 'offeredListingIds', 'offeredItemsSummary', 'proposedPriceEgp', 'message', 'status', 'participantIds', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['listingId', 'listingTitle', 'listingOwnerId', 'listingOwnerName', 'senderId', 'senderName', 'offerType', 'offeredListingIds', 'offeredItemsSummary', 'proposedPriceEgp', 'message', 'status', 'participantIds', 'createdAt', 'updatedAt']) &&
+                       isValidOffer(incoming()) &&
+                       exists(/databases/$(database)/documents/listings/$(incoming().listingId)) &&
+                       matchesListingMode(
+                         get(/databases/$(database)/documents/listings/$(incoming().listingId)).data,
+                         incoming()
+                       );
+
+      allow update: if isMarketplaceVerified() && isValidId(offerId) &&
+                       isValidOffer(incoming()) &&
+                       incoming().listingId == existing().listingId &&
+                       incoming().listingOwnerId == existing().listingOwnerId &&
+                       incoming().senderId == existing().senderId &&
+                       incoming().offerType == existing().offerType &&
+                       incoming().participantIds == existing().participantIds &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (existing().listingOwnerId == request.auth.uid &&
+                          existing().status in ['PENDING', 'COUNTERED'] &&
+                          incoming().status in ['ACCEPTED', 'REJECTED'] &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'handoverCode', 'ownerConfirmedHandover', 'senderConfirmedHandover', 'updatedAt'])) ||
+                         (existing().listingOwnerId == request.auth.uid &&
+                          existing().offerType in ['PURCHASE', 'BARTER'] &&
+                          existing().status in ['PENDING', 'COUNTERED'] &&
+                          incoming().status == 'COUNTERED' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'counterPriceEgp', 'message', 'updatedAt'])) ||
+                         (existing().listingOwnerId == request.auth.uid &&
+                          existing().status == 'ACCEPTED' &&
+                          incoming().status in ['ACCEPTED', 'COMPLETED', 'CANCELLED'] &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'ownerConfirmedHandover', 'updatedAt'])) ||
+                         (existing().senderId == request.auth.uid &&
+                          existing().status == 'ACCEPTED' &&
+                          incoming().status in ['ACCEPTED', 'COMPLETED'] &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'senderConfirmedHandover', 'updatedAt'])) ||
+                         (existing().senderId == request.auth.uid &&
+                          existing().status in ['PENDING', 'COUNTERED'] &&
+                          incoming().status == 'CANCELLED' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                         (existing().senderId == request.auth.uid &&
+                          existing().offerType in ['PURCHASE', 'BARTER'] &&
+                          existing().status == 'COUNTERED' &&
+                          incoming().status == 'PENDING' &&
+                          incoming().proposedPriceEgp >= 0 &&
+                          (existing().offerType != 'PURCHASE' || incoming().proposedPriceEgp > 0) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'proposedPriceEgp', 'message', 'updatedAt']))
+                       );
+
+      allow delete: if isAdmin();
+    }
+
+    match /chats/{chatId} {
+      // Strictly participant-only private chat access (no unwarranted admin reading of private chats)
+      allow get: if isSignedIn() && isValidId(chatId) &&
+                    (resource == null || request.auth.uid in existing().participantIds);
+      allow list: if isSignedIn() &&
+                     (request.auth.uid in resource.data.participantIds);
+
+      allow create: if isMarketplaceVerified() && isValidId(chatId) &&
+                       request.auth.uid in incoming().participantIds &&
+                       incoming().participantIds.hasAll([incoming().ownerId, incoming().buyerId]) &&
+                       incoming().ownerId != incoming().buyerId &&
+                       exists(/databases/$(database)/documents/listings/$(incoming().listingId)) &&
+                       get(/databases/$(database)/documents/listings/$(incoming().listingId)).data.ownerId == incoming().ownerId &&
+                       incoming().lastSenderId == request.auth.uid &&
+                       incoming().keys().hasAll(['participantIds', 'ownerId', 'ownerName', 'buyerId', 'buyerName', 'listingId', 'listingTitle', 'lastMessage', 'lastSenderId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['participantIds', 'ownerId', 'ownerName', 'buyerId', 'buyerName', 'listingId', 'listingTitle', 'offerId', 'lastReadBy', 'hiddenBy', 'lastMessage', 'lastSenderId', 'createdAt', 'updatedAt']) &&
+                       isValidChatThread(incoming());
+
+      allow update: if isMarketplaceVerified() && isValidId(chatId) &&
+                       isValidChatThread(incoming()) &&
+                       incoming().participantIds == existing().participantIds &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().buyerId == existing().buyerId &&
+                       incoming().listingId == existing().listingId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (request.auth.uid in existing().participantIds &&
+                          incoming().lastSenderId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderId', 'lastReadBy', 'hiddenBy', 'updatedAt'])) ||
+                         (request.auth.uid in existing().participantIds &&
+                          incoming().lastSenderId == existing().lastSenderId &&
+                          incoming().lastMessage == existing().lastMessage &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['lastReadBy', 'hiddenBy']))
+                       );
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(chatId) && isValidId(messageId) &&
+                      request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds;
+        allow list: if isSignedIn() &&
+                       request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds;
+
+        allow create: if isMarketplaceVerified() && isValidId(chatId) && isValidId(messageId) &&
+                         incoming().senderId == request.auth.uid &&
+                         request.auth.uid in incoming().participantIds &&
+                         incoming().keys().hasAll(['senderId', 'senderName', 'text', 'participantIds', 'createdAt']) &&
+                         incoming().keys().hasOnly(['senderId', 'senderName', 'text', 'imageUrl', 'messageType', 'participantIds', 'createdAt']) &&
+                         isValidChatMessage(incoming()) &&
+                         (!('imageUrl' in incoming()) || incoming().imageUrl.matches('^chat-private://chats/' + chatId + '/' + request.auth.uid + '/[a-zA-Z0-9_-]{1,128}\\.jpg$')) &&
+                         exists(/databases/$(database)/documents/chats/$(chatId)) &&
+                         request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds &&
+                         incoming().participantIds == get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds;
+
+        allow update, delete: if false;
+      }
+    }
+
+    match /reviews/{reviewId} {
+      allow get: if isSignedIn() && isValidId(reviewId) &&
+                    (resource == null || existing().publicVisible == true || existing().reviewerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (resource.data.publicVisible == true || resource.data.reviewerId == request.auth.uid || isAdmin());
+
+      allow create: if isMarketplaceVerified() && isValidId(reviewId) &&
+                       reviewId == (incoming().offerId + '_' + request.auth.uid) &&
+                       incoming().reviewerId == request.auth.uid &&
+                       incoming().reviewerId != incoming().revieweeId &&
+                       incoming().publicVisible == true &&
+                       incoming().keys().hasAll(['offerId', 'listingId', 'reviewerId', 'reviewerName', 'revieweeId', 'rating', 'comment', 'publicVisible', 'createdAt']) &&
+                       incoming().keys().hasOnly(['offerId', 'listingId', 'reviewerId', 'reviewerName', 'revieweeId', 'rating', 'responseSpeedRating', 'commitmentRating', 'accuracyRating', 'comment', 'publicVisible', 'createdAt']) &&
+                       isValidReview(incoming()) &&
+                       isValidReviewForOffer(incoming());
+
+      allow update, delete: if isAdmin();
+    }
+
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) &&
+                    (existing().reporterId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (resource.data.reporterId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(reportId) &&
+                       incoming().reporterId == request.auth.uid &&
+                       incoming().status == 'OPEN' &&
+                       incoming().keys().hasAll(['reporterId', 'reporterName', 'targetType', 'targetId', 'reason', 'details', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['reporterId', 'reporterName', 'targetType', 'targetId', 'reason', 'priority', 'details', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidReport(incoming());
+
+      allow update: if isAdmin() && isValidId(reportId) &&
+                       isValidReport(incoming()) &&
+                       incoming().reporterId == existing().reporterId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'priority', 'adminNote', 'actionTaken', 'updatedAt']);
+
+      allow delete: if isAdmin();
+    }
+
+    // Community Donation Need Requests ("طلبات الإحتياج" in Khairak Lighairak)
+    match /donation_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) &&
+                    (resource == null || existing().status == 'OPEN' || existing().requesterId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (resource.data.status == 'OPEN' || resource.data.requesterId == request.auth.uid || isAdmin());
+
+      allow create: if isMarketplaceVerified() && isValidId(requestId) &&
+                       incoming().requesterId == request.auth.uid &&
+                       incoming().status == 'OPEN' &&
+                       incoming().keys().hasAll(['requesterId', 'requesterName', 'title', 'category', 'governorate', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['requesterId', 'requesterName', 'title', 'description', 'category', 'governorate', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidDonationNeed(incoming());
+
+      allow update: if isSignedIn() && isValidId(requestId) &&
+                       isValidDonationNeed(incoming()) &&
+                       incoming().requesterId == existing().requesterId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (existing().requesterId == request.auth.uid &&
+                          incoming().status in ['OPEN', 'FULFILLED', 'REMOVED'] &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'governorate', 'status', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(requestId) &&
+                       (existing().requesterId == request.auth.uid || isAdmin());
+    }
+
+    // User-submitted unlisted villages/ezbas/nagas pending Super Admin review
+    match /location_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) &&
+                    (resource == null || existing().requesterId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (resource.data.requesterId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(requestId) &&
+                       incoming().requesterId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().keys().hasAll(['requesterId', 'governorateId', 'cityId', 'areaNameAr', 'areaType', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['requesterId', 'governorateId', 'cityId', 'areaNameAr', 'areaNameEn', 'areaType', 'status', 'adminNote', 'createdAt', 'updatedAt']) &&
+                       isValidLocationRequest(incoming());
+      allow update: if isAdmin() && isValidId(requestId) &&
+                       isValidLocationRequest(incoming()) &&
+                       incoming().requesterId == existing().requesterId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'areaNameAr', 'areaNameEn', 'areaType', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // Super Admin approved dynamic Egypt areas merged into app catalog without requiring APK update
+    match /custom_locations/{locationId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(locationId) &&
+                               incoming().keys().hasAll(['governorateId', 'cityId', 'areaNameAr', 'areaNameEn', 'areaType', 'active', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['governorateId', 'cityId', 'areaNameAr', 'areaNameEn', 'areaType', 'active', 'updatedAt']) &&
+                               isValidCustomLocation(incoming());
+      allow delete: if isAdmin() && isValidId(locationId);
+    }
+  }
+}
